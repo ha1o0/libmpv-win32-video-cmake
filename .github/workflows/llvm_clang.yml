@@ -118,13 +118,9 @@ jobs:
           run-id: ${{ github.event.inputs.llvm_artifact_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Restoring artifact executable permissions
+      - name: Restoring artifact executables and LLVM tool aliases
         if: ${{ steps.llvm_artifact.outcome == 'success' }}
-        run: |
-          find clang_root/bin -maxdepth 1 -type f -exec chmod +x {} +
-          if [[ -d clang_root/install_rustup ]]; then
-            find clang_root/install_rustup -type f -path '*/bin/*' -exec chmod +x {} +
-          fi
+        run: python3 scripts/verify_clang_toolchain.py --restore-artifact
 
       - name: Checking installed toolchain caches
         id: toolchain_cache

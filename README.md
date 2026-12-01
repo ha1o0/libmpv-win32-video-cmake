@@ -27,7 +27,8 @@ The mpv workflow rejects an incomplete toolchain before configuring dependencies
 and does not save it as a newer clang cache.
 
 If an earlier successful LLVM run still has its `toolchain` artifact, its run ID
-can be passed as `llvm_artifact_run_id`. This restores LLVM before checking the
+can be passed as `llvm_artifact_run_id`. This restores LLVM and its executable
+permissions/tool aliases before checking the
 cache; Rust and target runtimes are rebuilt separately when missing. The LLVM
 workflow automatically starts `mpv clang` after the selected toolchains pass.
 The source branch, subtitle options and package build flags are unchanged.

@@ -34,6 +34,9 @@ sysroot = pathlib.Path(next(arg.split('=', 1)[1] for arg in sys.argv if arg.star
 if (sysroot / 'broken-linker').exists():
     print('cannot find CRT library', file=sys.stderr)
     raise SystemExit(1)
+if 'assembler-with-cpp' in sys.argv and (sysroot / 'broken-assembly').exists():
+    print('unknown argument: -cc1', file=sys.stderr)
+    raise SystemExit(1)
 cpu = next(arg.split('=', 1)[1].split('-')[0] for arg in sys.argv if arg.startswith('--target='))
 machine = {'x86_64': 0x8664, 'i686': 0x014c, 'aarch64': 0xaa64}[cpu]
 if (sysroot / 'wrong-architecture').exists():
@@ -95,6 +98,30 @@ pathlib.Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(data)
         self.root_fixture()
         (self.root / "install_rustup/.cargo/bin/cargo").write_text("#!/bin/sh\nexit 1\n")
         self.assertFalse(self.inspect()["rust_ready"])
+
+    def test_version_success_does_not_hide_broken_assembly(self):
+        self.root_fixture()
+        (self.root / "broken-assembly").touch()
+        self.assertFalse(self.inspect()["root_ready"])
+
+    def test_zip_restore_recovers_multicall_aliases_and_preserves_wrappers(self):
+        self.root_fixture()
+        driver = self.root / "bin/llvm"
+        shutil.copyfile(self.driver, driver)
+        wrapper = self.root / "bin/x86_64-w64-mingw32-gcc"
+        wrapper.write_text("#!/bin/sh\nexec clang --target=x86_64-pc-windows-gnu \"$@\"\n")
+        original = wrapper.read_bytes()
+        for program in (self.root / "bin").iterdir():
+            program.chmod(0o644)
+        with contextlib.redirect_stdout(io.StringIO()):
+            checker.restore_artifact(self.workspace)
+        self.assertTrue((self.root / "bin/clang").is_symlink())
+        self.assertEqual((self.root / "bin/clang").resolve(), driver.resolve())
+        self.assertTrue(os.access(driver, os.X_OK))
+        self.assertFalse(wrapper.is_symlink())
+        self.assertEqual(wrapper.read_bytes(), original)
+        self.assertTrue(os.access(wrapper, os.X_OK))
+        self.assertTrue(self.inspect()["root_ready"])
 
     def test_all_supported_targets_link_for_the_expected_pe_architecture(self):
         self.root_fixture()

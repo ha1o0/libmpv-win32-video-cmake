@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check installed LLVM/Rust and link Windows C/C++ programs before reusing a cache."""
 import argparse
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -43,6 +44,15 @@ def check_root(workspace):
     env = environment(root)
     for program in (root / "bin/clang", root / "bin/ld.lld"):
         run([str(program), "--version"], env)
+    # LLVM's multicall driver can print its version after a ZIP restore even
+    # though flattened aliases break out-of-process -cc1/-cc1as invocations.
+    with tempfile.TemporaryDirectory(prefix="mpv-llvm-assembly-check-") as temp:
+        output = Path(temp) / "assembly.obj"
+        run([str(root / "bin/clang"), "--target=x86_64-pc-windows-gnu",
+             "--sysroot=" + str(root), "-x", "assembler-with-cpp", "-c", "-",
+             "-o", str(output)], env, ".text\n.globl llvm_cache_probe\nllvm_cache_probe:\n nop\n")
+        if not output.is_file() or not output.stat().st_size:
+            raise ValueError("LLVM did not produce the Windows assembly object")
 
 
 def check_rust(workspace):
@@ -130,6 +140,28 @@ def discard_incomplete(workspace, state):
                 shutil.rmtree(build / name, ignore_errors=True)
 
 
+def restore_artifact(workspace):
+    root = workspace / "clang_root"
+    driver = root / "bin/llvm"
+    for program in (root / "bin").iterdir():
+        if not program.is_file():
+            continue
+        program.chmod(program.stat().st_mode | 0o111)
+        # Restore only byte-identical copies of the multicall driver. Real
+        # standalone binaries and generated architecture wrappers are kept.
+        if (driver.is_file() and program != driver and not program.is_symlink()
+                and filecmp.cmp(driver, program, shallow=False)):
+            program.unlink()
+            program.symlink_to("llvm")
+            print("Restored LLVM tool alias: {} -> llvm".format(program.name))
+    rust = root / "install_rustup"
+    for folder in [rust / ".cargo/bin", *(rust / ".rustup/toolchains").glob("*/bin")]:
+        if folder.is_dir():
+            for program in folder.iterdir():
+                if program.is_file():
+                    program.chmod(program.stat().st_mode | 0o111)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
@@ -137,6 +169,8 @@ def main():
     parser.add_argument("--root-only", action="store_true")
     parser.add_argument("--inspect", action="store_true", help="Report cache readiness without failing")
     parser.add_argument("--discard-incomplete", action="store_true")
+    parser.add_argument("--restore-artifact", action="store_true",
+                        help="Restore executable permissions and flattened LLVM tool aliases")
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
     try:
@@ -147,6 +181,9 @@ def main():
     except (ValueError, TypeError) as error:
         parser.error(str(error))
     workspace = args.workspace.resolve()
+    if args.restore_artifact:
+        restore_artifact(workspace)
+        return 0
     state = inspect(workspace, [] if args.root_only else targets)
     if args.root_only:
         state = {key: state[key] for key in ("root_ready", "rust_ready")}
