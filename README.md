@@ -16,6 +16,27 @@ Alternatively, you can download the builds from [here](https://sourceforge.net/p
 -   Compiling on Cygwin / MSYS2 is supported, but it tends to be slower
     than compiling on Linux.
 
+## GitHub Actions clang toolchains
+
+Run `llvm toolchain` on the same branch before `mpv clang` when LLVM or the
+selected MinGW sysroot is missing. The LLVM workflow checks installed binaries,
+Rust and C/C++ Windows link results before reusing caches and before saving them.
+A cache key alone does not prove that the compiler was built. Incomplete
+toolchains and their completion stamps are rebuilt; downloaded sources are kept.
+The mpv workflow rejects an incomplete toolchain before configuring dependencies
+and does not save it as a newer clang cache.
+
+If an earlier successful LLVM run still has its `toolchain` artifact, its run ID
+can be passed as `llvm_artifact_run_id`. This restores LLVM before checking the
+cache; Rust and target runtimes are rebuilt separately when missing. The LLVM
+workflow automatically starts `mpv clang` after the selected toolchains pass.
+The source branch, subtitle options and package build flags are unchanged.
+
+Run the cache checks locally with
+`python3 -m unittest discover -s tests -p 'test_clang_toolchain.py'`.
+These tests exercise cache validation and recovery;
+they are not Windows playback tests.
+
 ## Bounded MP4 packet reads
 
 The FFmpeg recipe applies `packages/ffmpeg-0001-mov-bounded-interleave.patch`.

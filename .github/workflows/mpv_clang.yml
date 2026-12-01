@@ -114,6 +114,10 @@ jobs:
         continue-on-error: true
         run: ${{ github.event.inputs.command }}
 
+      - name: Verifying installed clang toolchain
+        id: toolchain_ready
+        run: python3 scripts/verify_clang_toolchain.py --targets '["${{ matrix.bit }}"]'
+
       - name: Configuring CMake & Downloading source
         run: |
           cmake -DTARGET_ARCH=${{ env.arch }}-w64-mingw32 -DCOMPILER_TOOLCHAIN=clang ${{ env.x86_64_v3_ARCH }} -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_$BIT/$BIT-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -DENABLE_CCACHE=ON -DCLANG_PACKAGES_LTO=ON -G Ninja --fresh -B build_$BIT -S $PWD
@@ -178,13 +182,13 @@ jobs:
           rm -rf release_$BIT/mpv-debug*.7z
 
       - name: Cleaning rust toolchain directory
-        if: always()
+        if: ${{ always() && steps.toolchain_ready.outcome == 'success' }}
         run: |
           ninja -C build_$BIT cargo-clean
 
       - name: Saving clang sysroot cache
         uses: actions/cache/save@main
-        if: ${{ always() && matrix.bit == 'x86_64' }}
+        if: ${{ always() && matrix.bit == 'x86_64' && steps.toolchain_ready.outcome == 'success' }}
         with:
           path: |
             clang_root
@@ -199,7 +203,7 @@ jobs:
 
       - name: Saving ${{ matrix.bit }} toolchain cache
         uses: actions/cache/save@main
-        if: always()
+        if: ${{ always() && steps.toolchain_ready.outcome == 'success' }}
         with:
           path: |
             build_${{ matrix.bit }}

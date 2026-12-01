@@ -19,6 +19,10 @@ on:
         required: false
         default: '["x86_64"]'
         type: string
+      llvm_artifact_run_id:
+        description: 'Optional successful LLVM run whose toolchain artifact can recover a missing clang root'
+        required: false
+        type: string
 
 jobs:
   build_llvm:
@@ -100,55 +104,97 @@ jobs:
         continue-on-error: true
         run: ${{ github.event.inputs.command }}
 
+      - name: Checking cached clang root
+        id: cached_root
+        run: python3 scripts/verify_clang_toolchain.py --root-only --inspect --github-output "$GITHUB_OUTPUT"
+
+      - name: Recovering LLVM from a previous successful build
+        id: llvm_artifact
+        if: ${{ steps.cached_root.outputs.root_ready != 'true' && github.event.inputs.llvm_artifact_run_id != '' }}
+        uses: actions/download-artifact@v5
+        with:
+          name: toolchain
+          path: clang_root
+          run-id: ${{ github.event.inputs.llvm_artifact_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Restoring artifact executable permissions
+        if: ${{ steps.llvm_artifact.outcome == 'success' }}
+        run: |
+          find clang_root/bin -maxdepth 1 -type f -exec chmod +x {} +
+          if [[ -d clang_root/install_rustup ]]; then
+            find clang_root/install_rustup -type f -path '*/bin/*' -exec chmod +x {} +
+          fi
+
+      - name: Checking installed toolchain caches
+        id: toolchain_cache
+        env:
+          BUILD_TARGETS: ${{ github.event.inputs.build_targets }}
+        run: python3 scripts/verify_clang_toolchain.py --targets "$BUILD_TARGETS" --inspect --discard-incomplete --github-output "$GITHUB_OUTPUT"
+
       - name: Building LLVM with IR Profile Instrumentation
-        if: ${{ steps.clang_root_cache.outputs.cache-matched-key == '' }}
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' }}
         run: |
           cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64/x86_64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64 -S $PWD
           ninja -C build_x86_64 llvm
+
+      - name: Building Rust toolchain
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' || steps.toolchain_cache.outputs.rust_ready != 'true' }}
+        run: |
+          cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64/x86_64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64 -S $PWD
           ninja -C build_x86_64 rustup
           ninja -C build_x86_64 cargo-clean
 
       - name: Building x86_64 toolchain
-        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'x86_64') && steps.x86_64_cache.outputs.cache-matched-key == '' }}
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' || (contains(fromJSON(github.event.inputs.build_targets), 'x86_64') && steps.toolchain_cache.outputs.x86_64_ready != 'true') }}
         run: |
           cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64/x86_64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64 -S $PWD
+          ninja -C build_x86_64 llvm-download
           ninja -C build_x86_64 llvm-clang
 
       - name: Building x86_64-v3 toolchain
-        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'x86_64_v3') && steps.x86_64_v3_cache.outputs.cache-matched-key == '' }}
+        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'x86_64_v3') && (steps.toolchain_cache.outputs.root_ready != 'true' || steps.toolchain_cache.outputs.x86_64_v3_ready != 'true') }}
         run: |
           cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DGCC_ARCH=x86-64-v3 -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64_v3/x86_64_v3-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64_v3 -S $PWD
+          ninja -C build_x86_64_v3 llvm-download
           ninja -C build_x86_64_v3 llvm-clang
 
       - name: Building i686 toolchain
-        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'i686') && steps.i686_cache.outputs.cache-matched-key == '' }}
+        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'i686') && (steps.toolchain_cache.outputs.root_ready != 'true' || steps.toolchain_cache.outputs.i686_ready != 'true') }}
         run: |
           cmake -DTARGET_ARCH=i686-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_i686/i686-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_i686 -S $PWD
+          ninja -C build_i686 llvm-download
           ninja -C build_i686 llvm-clang
 
       - name: Building aarch64 toolchain
-        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'aarch64') && steps.aarch64_cache.outputs.cache-matched-key == '' }}
+        if: ${{ contains(fromJSON(github.event.inputs.build_targets), 'aarch64') && (steps.toolchain_cache.outputs.root_ready != 'true' || steps.toolchain_cache.outputs.aarch64_ready != 'true') }}
         run: |
           cmake -DTARGET_ARCH=aarch64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_aarch64/aarch64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_aarch64 -S $PWD
+          ninja -C build_aarch64 llvm-download
           ninja -C build_aarch64 llvm-clang
 
       - name: PGO training with shaderc
-        if: ${{ steps.clang_root_cache.outputs.cache-matched-key == '' }}
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' }}
         run: |
           cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=GEN -DCLANG_PACKAGES_LTO=ON -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64/x86_64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64 -S $PWD
           ninja -C build_x86_64 shaderc
 
       - name: Merging profraw to profdata
-        if: ${{ steps.clang_root_cache.outputs.cache-matched-key == '' }}
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' }}
         run: |
           llvm-profdata merge $PWD/clang_root/profiles/*.profraw -o llvm.profdata
           rm -rf $PWD/clang_root/profiles/* || true
 
       - name: Building LLVM with PGO
-        if: ${{ steps.clang_root_cache.outputs.cache-matched-key == '' }}
+        if: ${{ steps.toolchain_cache.outputs.root_ready != 'true' }}
         run: |
           cmake -DTARGET_ARCH=x86_64-w64-mingw32 -DLLVM_ENABLE_PGO=USE -DLLVM_PROFDATA_FILE="llvm.profdata" -DCOMPILER_TOOLCHAIN=clang -DCMAKE_INSTALL_PREFIX=$PWD/clang_root -DMINGW_INSTALL_PREFIX=$PWD/build_x86_64/x86_64-w64-mingw32 -DSINGLE_SOURCE_LOCATION=$PWD/src_packages -DRUSTUP_LOCATION=$PWD/clang_root/install_rustup -G Ninja -B build_x86_64 -S $PWD
           ninja -C build_x86_64 llvm
+
+      - name: Verifying installed toolchains
+        env:
+          BUILD_TARGETS: ${{ github.event.inputs.build_targets }}
+        run: python3 scripts/verify_clang_toolchain.py --targets "$BUILD_TARGETS"
 
       - name: Cleanup
         run: |
@@ -173,10 +219,10 @@ jobs:
 
       - name: Uploading toolchain
         uses: actions/upload-artifact@master
-        if: always()
         with:
           name: toolchain
           path: clang_root
+          include-hidden-files: true
 
       - name: Saving clang root
         uses: actions/cache/save@main
