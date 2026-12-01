@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from verify_secondary_subtitle_artifact import REQUIRED_OPTIONS, verify
+from verify_cache_artifact import REQUIRED as CACHE_OPTIONS
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -64,7 +65,7 @@ ExternalProject_Add(mpv
         # Replace the built fixture just as a rebuild would. The always-on
         # verifier must now allow the existing downstream packaging step.
         built_library = build / 'mpv-prefix/src/mpv-build/libmpv-2.dll'
-        built_library.write_bytes(b'MZ' + b''.join(REQUIRED_OPTIONS))
+        built_library.write_bytes(b'MZ' + b''.join(REQUIRED_OPTIONS + CACHE_OPTIONS))
         passed = run_build()
         self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
         self.assertTrue(stripped.exists())

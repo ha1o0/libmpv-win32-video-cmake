@@ -52,19 +52,30 @@ replace the running application's DLL or confirm real rendering/network playback
 
 ## Independent secondary subtitles
 
-The default mpv source is `ha1o0/mpv` on branch `zcopy`. Commit and push the mpv
-changes implementing `secondary-sub-style=independent` before starting a new
-build. The mpv recipe verifies independent style and text/image HDR option
-markers in `libmpv-2.dll` after compilation and before stripping/packaging, so a
-stale source or cached DLL fails the build.
+The default mpv source is `ha1o0/mpv` on branch `zcopy`. The relative subtitle
+layout implementation starts at `e2424f4f57`; it must be present in the remote
+source before building. Configuration rejects sources missing the layout code
+or its Meson entry. The mpv recipe verifies independent style, text/image HDR,
+`secondary-sub-position` and `secondary-sub-gap` markers in `libmpv-2.dll` after
+compilation and before stripping/packaging, so a stale source or cached DLL fails.
 
 This marker check runs on the cross-build host; it is not a Windows playback
 test. On Windows, run `python test/secondary_subtitle_style.py --library
 C:/path/to/libmpv-2.dll` from the mpv source to check actual SRT/ASS rendering.
+Also run `python test/secondary_subtitle_position.py --library
+C:/path/to/libmpv-2.dll` for mixed ASS/SRT, bitmap subtitles, both relative
+directions, cue gaps, visibility, resizing and restoration of absolute positions.
 It verifies that changing either subtitle's appearance preserves the other
 subtitle and its track selection. HDR option checks verify separate values,
 not display luminance. Existing clients keep shared appearance until they opt
 in to independent secondary styling.
+
+Relative positioning is opt-in (`secondary-sub-position=above|below`); the
+default remains `absolute`. The gap uses reference pixels at canvas height 720,
+with a default of 12. Returning to absolute mode restores `secondary-sub-pos`.
+The existing FFmpeg, curl, hardware decoding, GPU outputs and cache build
+configuration is retained. This repository update does not trigger a build;
+run the existing clang workflow manually on `zc` as usual.
 
 ## Setup Build Environment
 ### Manjaro / Arch Linux

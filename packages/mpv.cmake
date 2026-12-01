@@ -32,7 +32,8 @@ ExternalProject_Add(mpv
     PATCH_COMMAND ${EXEC} git am --3way ${CMAKE_CURRENT_SOURCE_DIR}/mpv-0001-curl-honor-explicit-proxy-routing.patch
         ${CMAKE_CURRENT_SOURCE_DIR}/mpv-0002-curl-preserve-network-policy.patch
     UPDATE_COMMAND ""
-    CONFIGURE_COMMAND ${EXEC} CONF=1 meson setup <BINARY_DIR> <SOURCE_DIR>
+    CONFIGURE_COMMAND ${EXEC} python3 ${PROJECT_SOURCE_DIR}/tests/verify_secondary_subtitle_source.py <SOURCE_DIR>
+    COMMAND ${EXEC} CONF=1 meson setup <BINARY_DIR> <SOURCE_DIR>
         --prefix=${MINGW_INSTALL_PREFIX}
         --libdir=${MINGW_INSTALL_PREFIX}/lib
         --cross-file=${MESON_CROSS}
@@ -73,7 +74,7 @@ ExternalProject_Add_Step(mpv verify-secondary-subtitle-style
     DEPENDEES build
     COMMAND ${EXEC} python3 ${PROJECT_SOURCE_DIR}/tests/verify_secondary_subtitle_artifact.py <BINARY_DIR>/libmpv-2.dll
     COMMAND ${EXEC} python3 ${PROJECT_SOURCE_DIR}/tests/verify_cache_artifact.py <BINARY_DIR>/libmpv-2.dll
-    COMMENT "Checking subtitle and disk cache capabilities in libmpv"
+    COMMENT "Checking secondary subtitle style/layout and disk cache capabilities in libmpv"
     ALWAYS 1
 )
 

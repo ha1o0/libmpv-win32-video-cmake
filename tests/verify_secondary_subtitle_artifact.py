@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject stale cross-built libmpv DLLs missing independent subtitle options.
+"""Reject stale cross-built libmpv DLLs missing secondary style/layout options.
 
 This is a cross-build capability check, not a Windows playback test. Actual
 SRT/ASS rendering is covered by mpv/test/secondary_subtitle_style.py against
@@ -14,6 +14,8 @@ REQUIRED_OPTIONS = (
     b'secondary-sub-ass-styles\0',
     b'secondary-sub-hdr-peak\0',
     b'secondary-image-subs-hdr-peak\0',
+    b'secondary-sub-position\0',
+    b'secondary-sub-gap\0',
 )
 
 
@@ -24,7 +26,7 @@ def verify(library):
     missing = [name[:-1].decode() for name in REQUIRED_OPTIONS if name not in data]
     if missing:
         raise ValueError('Rebuild mpv from the updated zcopy branch; missing: ' + ', '.join(missing))
-    print('Verified independent subtitle option markers: {}'.format(library))
+    print('Verified secondary subtitle style and relative layout markers: {}'.format(library))
 
 
 if __name__ == '__main__':
