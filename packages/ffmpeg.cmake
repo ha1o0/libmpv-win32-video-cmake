@@ -56,6 +56,7 @@ ExternalProject_Add(ffmpeg
     PATCH_COMMAND ${EXEC} git apply --whitespace=error-all
         ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-0001-mov-bounded-interleave.patch
         ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-0002-mpegts-wrapped-webp.patch
+        ${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-0003-guard-removed-portability-subset.patch
     CONFIGURE_COMMAND ${EXEC} CONF=1 <SOURCE_DIR>/configure
         --cross-prefix=${TARGET_ARCH}-
         --prefix=${MINGW_INSTALL_PREFIX}
