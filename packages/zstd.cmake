@@ -4,7 +4,9 @@ ExternalProject_Add(zstd
     GIT_CLONE_FLAGS "--filter=tree:0"
     UPDATE_COMMAND ""
     GIT_REMOTE_NAME origin
-    GIT_TAG dev
+    # Pin to stable v1.5.7; zstd dev enables APX codegen that crashes LLVM 22 CodeView LTO (R19).
+    GIT_TAG v1.5.7
+    GIT_RESET v1.5.7
     CONFIGURE_COMMAND ${EXEC} CONF=1 meson setup <BINARY_DIR> <SOURCE_DIR>/build/meson
         --prefix=${MINGW_INSTALL_PREFIX}
         --libdir=${MINGW_INSTALL_PREFIX}/lib
