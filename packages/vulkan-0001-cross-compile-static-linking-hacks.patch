@@ -1,4 +1,4 @@
-From c076e5a8d9be248bee3173a53092e60f276d48ee Mon Sep 17 00:00:00 2001
+From 9575a41db308f92d4068a6248d72a0cb8fba8611 Mon Sep 17 00:00:00 2001
 From: shinchiro <shinchiro@users.noreply.github.com>
 Date: Mon, 19 Oct 2026 07:39:01 +0800
 Subject: [PATCH] loader: cross-compile & static linking hacks
@@ -18,21 +18,26 @@ Preserve upstream declarations and the existing MinGW static-loader changes.
  create mode 100644 loader/vulkan_own.pc.in
 
 diff --git a/loader/CMakeLists.txt b/loader/CMakeLists.txt
-index 5957081bd8ea8acca989d3110f3c87dbfb203878..494a3fafe25741b6876beb506896036be4d8aa29 100644
+index e61dfa5..dd580a9 100644
 --- a/loader/CMakeLists.txt
 +++ b/loader/CMakeLists.txt
-@@ -22,8 +22,9 @@ include(CheckIncludeFile)
+@@ -22,13 +22,14 @@ include(CheckIncludeFile)
  add_library(loader_specific_options INTERFACE)
  target_link_libraries(loader_specific_options INTERFACE loader_common_options Vulkan::Headers)
  target_include_directories(loader_specific_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/generated ${CMAKE_CURRENT_BINARY_DIR})
 +configure_file("vulkan_own.pc.in" "vulkan_own.pc" @ONLY)
+ 
+ # Enable the no discard option in the headers
+ if("c_std_23" IN_LIST CMAKE_C_COMPILE_FEATURES)
+     target_compile_definitions(loader_specific_options INTERFACE VKAPI_NODISCARD=[[nodiscard]])
+ endif()
  
 -if(WIN32)
 +if(WIN32 AND NOT MINGW)
  
      if(ENABLE_WIN10_ONECORE)
          # Note: When linking your app or driver to OneCore.lib, be sure to remove any links to non-umbrella libs (such as
-@@ -377,7 +378,7 @@ if(UNKNOWN_FUNCTIONS_SUPPORTED)
+@@ -391,7 +392,7 @@ if(UNKNOWN_FUNCTIONS_SUPPORTED)
      list(APPEND NORMAL_LOADER_SRCS ${OPT_LOADER_SRCS})
  endif()
  
@@ -41,7 +46,7 @@ index 5957081bd8ea8acca989d3110f3c87dbfb203878..494a3fafe25741b6876beb506896036b
      # If BUILD_DLL_VERSIONINFO was set, use the loader.rc in the build dir, otherwise use the checked in file
      set(RC_FILE_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/loader.rc)
      if (NOT "$CACHE{BUILD_DLL_VERSIONINFO}" STREQUAL "")
-@@ -417,21 +418,8 @@ if(WIN32)
+@@ -431,21 +432,8 @@ if(WIN32)
      endif()
  
  else()
@@ -65,7 +70,7 @@ index 5957081bd8ea8acca989d3110f3c87dbfb203878..494a3fafe25741b6876beb506896036b
      target_sources(vulkan PRIVATE ${NORMAL_LOADER_SRCS})
  
      set_target_properties(vulkan PROPERTIES
-@@ -542,7 +530,7 @@ if (BUILD_TESTS)
+@@ -556,7 +544,7 @@ if (BUILD_TESTS)
      target_compile_definitions(vulkan PRIVATE SHOULD_EXPORT_TEST_FUNCTIONS)
  endif()
  
@@ -75,10 +80,10 @@ index 5957081bd8ea8acca989d3110f3c87dbfb203878..494a3fafe25741b6876beb506896036b
      message(NOTICE "Apple STATIC lib: it will be built but not installed, and vulkan.pc and VulkanLoaderConfig.cmake won't be generated!")
      return()
 diff --git a/loader/loader.c b/loader/loader.c
-index f6526864ff2f8dc16ce9f73f6d01d0abff327693..1d9f1acff10f2b7180435207c857e1be847ec980 100644
+index 0446366..adfaccd 100644
 --- a/loader/loader.c
 +++ b/loader/loader.c
-@@ -2159,7 +2159,7 @@ out:
+@@ -2053,7 +2053,7 @@ out:
      return res;
  }
  
@@ -87,7 +92,7 @@ index f6526864ff2f8dc16ce9f73f6d01d0abff327693..1d9f1acff10f2b7180435207c857e1be
  BOOL __stdcall loader_initialize(PINIT_ONCE InitOnce, PVOID Parameter, PVOID* Context) {
      (void)InitOnce;
      (void)Parameter;
-@@ -2197,7 +2197,7 @@ void loader_initialize(void) {
+@@ -2091,7 +2091,7 @@ void loader_initialize(void) {
  #if defined(LOADER_USE_UNSAFE_FILE_SEARCH)
      loader_log(NULL, VULKAN_LOADER_WARN_BIT, 0, "Vulkan Loader: unsafe searching is enabled");
  #endif
@@ -97,7 +102,7 @@ index f6526864ff2f8dc16ce9f73f6d01d0abff327693..1d9f1acff10f2b7180435207c857e1be
  #endif
  }
 diff --git a/loader/loader.h b/loader/loader.h
-index 00f587c628c9d06d301c6cb44b7c8a04ae8073b6..79cb95337a8705b937feb23612c950fb0b874c7a 100644
+index 9efc327..ea653c6 100644
 --- a/loader/loader.h
 +++ b/loader/loader.h
 @@ -33,7 +33,9 @@
@@ -108,9 +113,9 @@ index 00f587c628c9d06d301c6cb44b7c8a04ae8073b6..79cb95337a8705b937feb23612c950fb
  LOADER_PLATFORM_THREAD_ONCE_EXTERN_DEFINITION(once_init)
 +#endif
  
- static inline VkPhysicalDevice loader_unwrap_physical_device(VkPhysicalDevice physicalDevice) {
+ static inline VkPhysicalDevice loader_unwrap_physical_device(VkPhysicalDevice physicalDevice, const char* function_name) {
      if (VK_NULL_HANDLE == physicalDevice) {
-@@ -92,7 +94,7 @@ VkResult loader_validate_instance_extensions(struct loader_instance* inst, const
+@@ -136,7 +138,7 @@ VkResult loader_validate_instance_extensions(struct loader_instance* inst, const
                                               const struct loader_pointer_layer_list* expanded_layers,
                                               const VkInstanceCreateInfo* pCreateInfo);
  
@@ -120,7 +125,7 @@ index 00f587c628c9d06d301c6cb44b7c8a04ae8073b6..79cb95337a8705b937feb23612c950fb
  #else
  void loader_initialize(void);
 diff --git a/loader/loader.rc.in b/loader/loader.rc.in
-index 0dc4227da250d774fb2a0ed4eb3532568b4c1ca7..e7fcea06fc54a97ea3dd1d830f7a3fe99e223a6d 100644
+index 0dc4227..e7fcea0 100644
 --- a/loader/loader.rc.in
 +++ b/loader/loader.rc.in
 @@ -19,7 +19,11 @@
@@ -136,7 +141,7 @@ index 0dc4227da250d774fb2a0ed4eb3532568b4c1ca7..e7fcea06fc54a97ea3dd1d830f7a3fe9
  // All set through CMake
  #define VER_FILE_VERSION ${LOADER_VER_FILE_VERSION}
 diff --git a/loader/loader_windows.c b/loader/loader_windows.c
-index 2cb74bb2ddc03ed5f64feffc983b985d2a5991f9..3a5d523331504034839fdcf51d58dbcc9ff60276 100644
+index cc91628..9e0d91f 100644
 --- a/loader/loader_windows.c
 +++ b/loader/loader_windows.c
 @@ -98,6 +98,7 @@ void windows_initialization(void) {
@@ -153,10 +158,10 @@ index 2cb74bb2ddc03ed5f64feffc983b985d2a5991f9..3a5d523331504034839fdcf51d58dbcc
  }
 +#endif
  
- VkResult windows_add_json_entry(const struct loader_instance* inst, struct loader_string_list* search_paths,
-                                 LPCSTR key_name,  // key name - used for debug prints - i.e. VulkanDriverName
+ static wchar_t* loader_get_next_path_wide(wchar_t* path) {
+     uint32_t len;
 diff --git a/loader/vk_loader_platform.h b/loader/vk_loader_platform.h
-index 5b0b6390e1632c8b3a06b928d96d0d957cc575ca..2df06f6b1326d7f2e03bd44d8c4a02d07023a6bb 100644
+index 35794ce..2c269a2 100644
 --- a/loader/vk_loader_platform.h
 +++ b/loader/vk_loader_platform.h
 @@ -71,14 +71,11 @@
@@ -196,7 +201,7 @@ index 5b0b6390e1632c8b3a06b928d96d0d957cc575ca..2df06f6b1326d7f2e03bd44d8c4a02d0
  }
 diff --git a/loader/vulkan_own.pc.in b/loader/vulkan_own.pc.in
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed2f30bb2c2beb96b375e7e2d8244913f2b3bc16
+index 0000000..ed2f30b
 --- /dev/null
 +++ b/loader/vulkan_own.pc.in
 @@ -0,0 +1,11 @@
@@ -212,5 +217,5 @@ index 0000000000000000000000000000000000000000..ed2f30bb2c2beb96b375e7e2d8244913
 +Libs.private: -lshlwapi -lcfgmgr32
 +Cflags: -I${includedir}
 -- 
-2.39.5 (Apple Git-154)
+2.54.0 (Apple Git-157)
 
