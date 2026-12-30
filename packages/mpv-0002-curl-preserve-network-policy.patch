@@ -7,7 +7,7 @@ other transfers. Validate HTTP responses on retries and seeks.
 
 ---
 diff --git a/stream/stream_curl.c b/stream/stream_curl.c
-index 46389dca99..d1ecaac2eb 100644
+index 46389dca99..be511fd101 100644
 --- a/stream/stream_curl.c
 +++ b/stream/stream_curl.c
 @@ -83,6 +83,8 @@ struct curl_opts {
@@ -194,7 +194,7 @@ index 46389dca99..d1ecaac2eb 100644
      p->reply_end = -1;
      p->reply_rejected = false;
      CURLMcode mres = curl_multi_add_handle(p->ctx->multi, p->curl);
-@@ -818,13 +903,27 @@ static void log_curl_error(struct priv *p, const char *what, CURLcode code)
+@@ -818,13 +903,26 @@ static void log_curl_error(struct priv *p, const char *what, CURLcode code)
  static void on_done(struct priv *p, CURLcode code)
  {
      bool aborted = atomic_load_explicit(&p->aborted, memory_order_relaxed);
@@ -203,12 +203,11 @@ index 46389dca99..d1ecaac2eb 100644
 +
 +    bool streamed_retry = p->opts->reconnect_streamed &&
 +                          p->scheme->proto == MP_CURL_PROTO_HTTP;
-+    bool recoverable = !aborted && (p->seekable || streamed_retry) &&
-+                       is_recoverable_error(code) &&
-+                       p->retry_count < p->opts->max_retries;
++    bool can_retry = !aborted && (p->seekable || streamed_retry) &&
++                     is_recoverable_error(code);
  
      if (!p->probed) {
-+        if (recoverable) {
++        if (can_retry && p->retry_count < p->opts->max_retries) {
 +            p->retry_count++;
 +            retry_request(p);
 +            return;
@@ -222,7 +221,7 @@ index 46389dca99..d1ecaac2eb 100644
          mp_cond_broadcast(&p->cond);
          mp_mutex_unlock(&p->mtx);
          return;
-@@ -880,16 +979,17 @@ static void on_done(struct priv *p, CURLcode code)
+@@ -880,16 +978,19 @@ static void on_done(struct priv *p, CURLcode code)
          return;
      }
  
@@ -233,6 +232,8 @@ index 46389dca99..d1ecaac2eb 100644
 -                       p->retry_count < p->opts->max_retries;
 +    // Try to recover if the stream is seekable (or streamed retries are
 +    // enabled) and the failure looks recoverable.
++    // mpv resets the consecutive retry count above when bytes arrived.
++    bool recoverable = can_retry && p->retry_count < p->opts->max_retries;
      if (recoverable) {
          p->retry_count++;
 +        // Match FFmpeg's reconnect_streamed behavior: an unseekable live
@@ -246,7 +247,7 @@ index 46389dca99..d1ecaac2eb 100644
          return;
      }
  
-@@ -977,7 +1077,11 @@ static bool setup_curl(struct priv *p)
+@@ -977,7 +1078,11 @@ static bool setup_curl(struct priv *p)
      if (info->features & CURL_VERSION_HSTS)
          SETOPT(CURLOPT_HSTS_CTRL, (long)CURLHSTS_ENABLE);
      SETOPT(CURLOPT_TCP_KEEPALIVE, 1L);
